@@ -23,7 +23,9 @@ class OwlService:
             return vec
         return (v / denom).tolist()
 
-    async def _get_gemini_embedding(self, text: str, api_key: str | None = None) -> list[float]:
+    async def _get_gemini_embedding(
+        self, text: str, api_key: str | None = None, output_dimensionality: int | None = None
+    ) -> list[float]:
         """Uses the Gemini API to get text embeddings, removing the need for local heavy models."""
         from google import genai
 
@@ -33,10 +35,10 @@ class OwlService:
                 raise ValueError("Google API key not configured for embeddings.")
 
             client = genai.Client(api_key=key)
-            # Standard embedding call with modern SDK
-            result = client.models.embed_content(
-                model=self.embed_model, contents=text, config={"task_type": "RETRIEVAL_QUERY"}
-            )
+            config: dict[str, Any] = {"task_type": "RETRIEVAL_QUERY"}
+            if output_dimensionality:
+                config["output_dimensionality"] = output_dimensionality
+            result = client.models.embed_content(model=self.embed_model, contents=text, config=config)
             # google-genai returns a list of embeddings
             return result.embeddings[0].values
         except Exception as e:
@@ -151,7 +153,17 @@ class OwlService:
         try:
             from anyio.to_thread import run_sync
 
-            rows = await run_sync(self._query_database_sync, q, k)
+            from src.retrieval.qdrant_store import backend_name, get_store
+
+            if backend_name(getattr(settings, "OWL_BACKEND", None), "postgres") == "qdrant":
+                store = get_store()
+                size = store.owl_vector_size()
+                if size and len(q) != size:
+                    q_raw = await self._get_gemini_embedding(text, api_key=api_key, output_dimensionality=size)
+                    q = self._l2_normalize(q_raw)
+                rows = await run_sync(store.search_owl, q, k)
+            else:
+                rows = await run_sync(self._query_database_sync, q, k)
 
             if not rows:
                 return {

@@ -1,31 +1,41 @@
-from fastapi import APIRouter
+import logging
+
+from fastapi import APIRouter, HTTPException
 
 from src.chetah import service
 from src.chetah.schemas import ChetahQuery, ChetahResult
+from src.retrieval.qdrant_store import QdrantUnavailableError
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _results(search, query: str):
+    try:
+        return search(query)
+    except QdrantUnavailableError:
+        logger.exception("Chetah search is unavailable")
+        raise HTTPException(status_code=503, detail="Chetah search is unavailable.") from None
 
 
 @router.get("/v1/products/chetah", response_model=list[ChetahResult])
 async def chetah_v1_get(query: str):
-    return service.search_v1(query)
+    return _results(service.search_v1, query)
 
 
 @router.post("/v1/products/chetah", response_model=list[ChetahResult])
 async def chetah_v1_post(payload: ChetahQuery):
-    return service.search_v1(payload.query)
+    return _results(service.search_v1, payload.query)
 
 
 @router.get("/v2/products/chetah", response_model=list[ChetahResult])
 async def chetah_v2_get(query: str):
-    results = service.search_v2(query)
-    return _map_v2_results(results)
+    return _map_v2_results(_results(service.search_v2, query))
 
 
 @router.post("/v2/products/chetah", response_model=list[ChetahResult])
 async def chetah_v2_post(payload: ChetahQuery):
-    results = service.search_v2(payload.query)
-    return _map_v2_results(results)
+    return _map_v2_results(_results(service.search_v2, payload.query))
 
 
 def _map_v2_results(results: list) -> list:
