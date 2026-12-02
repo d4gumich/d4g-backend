@@ -148,7 +148,32 @@ class BM25F:
         return list(zip(docs_set, scores.tolist()))
 
 
+def _chetah_backend() -> str:
+    from src.retrieval.qdrant_store import backend_name
+
+    return backend_name(getattr(settings, "CHETAH_BACKEND", None), "files")
+
+
+def _search_qdrant(query: str, source: str) -> list[dict[str, Any]]:
+    from src.retrieval.qdrant_store import QdrantUnavailableError, get_store
+
+    try:
+        return get_store().search_chetah(query, source)
+    except QdrantUnavailableError:
+        raise
+    except Exception as exc:
+        logger.exception("Chetah Qdrant search failed")
+        raise QdrantUnavailableError("Chetah search is unavailable.") from exc
+
+
 def search_v1(query: str) -> list[dict[str, Any]]:
+    if _chetah_backend() == "qdrant":
+        if not query or not str(query).strip():
+            return []
+        from src.retrieval.qdrant_store import CHETAH_SOURCE_SUMMARY
+
+        return _search_qdrant(query, CHETAH_SOURCE_SUMMARY)
+
     df_pdfs, summaries, bm25_v1 = get_chetah_v1_data()
     if df_pdfs is None:
         return []
@@ -176,6 +201,11 @@ def search_v1(query: str) -> list[dict[str, Any]]:
 def search_v2(query: str) -> list[dict[str, Any]]:
     if not query:
         return []
+
+    if _chetah_backend() == "qdrant":
+        from src.retrieval.qdrant_store import CHETAH_SOURCE_REPORT
+
+        return _search_qdrant(query, CHETAH_SOURCE_REPORT)
 
     tokens = lemmatize_string(query)
     if not tokens:

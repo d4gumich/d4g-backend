@@ -29,10 +29,20 @@ class Settings(BaseSettings):
     OWL_DB_NAME: str = "postgres"
     OWL_DB_PASSWORD: str | None = None
 
-    # Chetah Settings
+    # Chetah Settings. files keeps the in-process BM25 indexes. qdrant reads
+    # CHETAH_COLLECTION. The dataset paths are the seed for the loader, not the
+    # qdrant request path.
     CHETAH_DATASET_PATH: str = "dataset/final_with_cluster.csv"
     CHETAH_INV_PATH: str = "dataset/inv_index.json"
     CHETAH_DOC_PATH: str = "dataset/doc_table.json"
+    CHETAH_BACKEND: str = "files"
+    CHETAH_COLLECTION: str = "chetah_reports"
+
+    # Owl retrieval. postgres is the live SQL scan. qdrant reads OWL_COLLECTION
+    # as float32 cosine. Compression is a later recreate of that collection.
+    OWL_BACKEND: str = "postgres"
+    OWL_COLLECTION: str = "owl_reports"
+    OWL_VECTOR_SIZE: int | None = None
 
     # Model Paths (Relative to project root)
     THEME_MODEL_PATH: str = "src/shared/models/Model_RW_ThemeDetect.pkl"
