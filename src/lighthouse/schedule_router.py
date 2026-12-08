@@ -34,7 +34,7 @@ from src.lighthouse.engine_status import (
     step_for,
 )
 from src.lighthouse.limits import MAX_PDF_BYTES, MAX_RESUME_CHARS, read_capped_upload
-from src.lighthouse.practice_page import router as practice_page_router
+from src.lighthouse.practice_routes import router as practice_page_router
 from src.lighthouse.reconcile import decide, run_tick
 from src.lighthouse.schedule import build_schedule_payload, load_schedule
 from src.lighthouse.seats import SEAT_CAP, claim_seat, holds_seat, release_seat, seat_count

@@ -1,5 +1,5 @@
 from src.core.settings import settings
-from src.lighthouse.practice_page import practice_code_ok, practice_file
+from src.lighthouse.practice_routes import practice_code_ok, practice_file
 
 
 def test_a_short_or_empty_code_never_matches(monkeypatch):
@@ -26,7 +26,7 @@ def test_practice_files_stay_inside_the_page_directory(tmp_path, monkeypatch):
     script.write_text("console.log(1)")
     outside = tmp_path.parent / "outside.txt"
     outside.write_text("secret")
-    monkeypatch.setattr("src.lighthouse.practice_page.PAGE_ROOT", tmp_path)
+    monkeypatch.setattr("src.lighthouse.practice_routes.PAGE_ROOT", tmp_path)
     assert practice_file("") == page
     assert practice_file("assets/app.js") == script
     assert practice_file("assets/../../../outside.txt") is None

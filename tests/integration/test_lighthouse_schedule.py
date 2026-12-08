@@ -739,7 +739,7 @@ def test_practice_page_hides_every_code_except_the_configured_one(tmp_path):
     page.write_text("<!doctype html><title>Lighthouse</title>")
     code = "c" * 32
     with (
-        patch("src.lighthouse.practice_page.PAGE_ROOT", tmp_path),
+        patch("src.lighthouse.practice_routes.PAGE_ROOT", tmp_path),
         patch.object(settings, "LIGHTHOUSE_DEV_PAGE_CODE", code),
     ):
         wrong = client.get(f"/api/v1/products/lighthouse/d/{'d' * 32}")
