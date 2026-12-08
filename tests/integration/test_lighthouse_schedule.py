@@ -189,7 +189,7 @@ def test_seat_claim_counts_one_browser_once_and_does_not_touch_huggingface():
     reset_seats()
 
 
-def test_scheduled_seat_requires_the_team_key_and_keeps_the_calendar_public():
+def test_taking_a_seat_is_public_and_using_it_requires_the_team_key():
     reset_seats()
     closed = datetime.fromisoformat("2026-01-05T17:00:00+00:00")
     with (
@@ -201,46 +201,71 @@ def test_scheduled_seat_requires_the_team_key_and_keeps_the_calendar_public():
         schedule = client.get("/api/v1/products/lighthouse/schedule")
         assert schedule.status_code == 200
         session = schedule.json()["seat_session"]
-        denied = client.post(
+        claimed = client.post(
             "/api/v1/products/lighthouse/schedule/seats",
-            json={"token": "browser-locked", "session": session},
+            json={"token": "browser-open", "session": session},
         )
-        assert denied.status_code == 403
-        assert denied.json()["detail"] == "A team security key is required for this user test."
-        assert client.get("/api/v1/products/lighthouse/schedule").json()["seats"].get(session, 0) == 0
-        allowed = client.post(
+        assert claimed.status_code == 200
+        assert claimed.json()["accepted"] is True
+        assert client.get("/api/v1/products/lighthouse/schedule").json()["seats"].get(session, 0) == 1
+        released = client.post(
+            "/api/v1/products/lighthouse/schedule/seats/release",
+            json={"token": "browser-open", "session": session},
+        )
+        assert released.status_code == 200
+        assert released.json()["seats_taken"] == 0
+        again = client.post(
             "/api/v1/products/lighthouse/schedule/seats",
-            headers=TESTER_HEADERS,
-            json={"token": "browser-locked", "session": session},
+            json={"token": "browser-open", "session": session},
         )
-        assert allowed.status_code == 200
-        assert allowed.json()["accepted"] is True
+        assert again.status_code == 200
+        parsed = client.post(
+            "/api/v1/products/lighthouse/schedule/parse",
+            data={"token": "browser-open", "session": session, "sanitize": "false"},
+            files={"file": ("resume.pdf", b"%PDF", "application/pdf")},
+        )
+        analyzed = client.post(
+            "/api/v1/products/lighthouse/schedule/analyze",
+            json={"token": "browser-open", "session": session, "resume_text": "Ada"},
+        )
+        assert parsed.status_code == 403
+        assert parsed.json()["detail"] == "A team security key is required for this user test."
+        assert analyzed.status_code == 403
+        assert analyzed.json()["detail"] == "A team security key is required for this user test."
         wake_up.assert_not_called()
     reset_seats()
 
 
-def test_scheduled_team_key_rejects_a_lookalike():
+def test_using_a_seat_rejects_a_lookalike_team_key():
     reset_seats()
     closed = datetime.fromisoformat("2026-01-05T17:00:00+00:00")
     with (
         patch.object(settings, "EXPERIMENTAL_ACCESS_KEY", TESTER_KEY),
         patch("src.lighthouse.schedule_router.datetime") as clock,
         patch("src.lighthouse.schedule_router.lighthouse_service.wake_up") as wake_up,
+        patch("src.lighthouse.service.lighthouse_service.analyze") as analyze,
     ):
         clock.now.return_value = closed
-        denied = client.post(
+        claimed = client.post(
             "/api/v1/products/lighthouse/schedule/seats",
-            headers={"X-Experimental-Api-Key": "test-kez"},
             json={"token": "browser-lookalike", "session": "2026-01-06"},
+        )
+        denied = client.post(
+            "/api/v1/products/lighthouse/schedule/analyze",
+            headers={"X-Experimental-Api-Key": "test-kez"},
+            json={"token": "browser-lookalike", "session": "2026-01-06", "resume_text": "Ada"},
         )
         allowed = client.post(
-            "/api/v1/products/lighthouse/schedule/seats",
+            "/api/v1/products/lighthouse/schedule/analyze",
             headers=TESTER_HEADERS,
-            json={"token": "browser-lookalike", "session": "2026-01-06"},
+            json={"token": "browser-lookalike", "session": "2026-01-06", "resume_text": "Ada"},
         )
+    assert claimed.status_code == 200
     assert denied.status_code == 403
+    assert denied.json()["detail"] == "A team security key is required for this user test."
     assert TESTER_KEY not in denied.text
-    assert allowed.status_code == 200
+    assert allowed.status_code != 403
+    analyze.assert_not_called()
     wake_up.assert_not_called()
     reset_seats()
 
@@ -292,18 +317,42 @@ def test_scheduled_seat_accepts_the_tester_session_cookie():
             assert opened.status_code == 200
             schedule = secure_client.get("/api/v1/products/lighthouse/schedule")
             session = schedule.json()["seat_session"]
+            csrf = opened.json()["csrf_token"]
             claim = secure_client.post(
                 "/api/v1/products/lighthouse/schedule/seats",
-                headers={"X-Lighthouse-CSRF-Token": opened.json()["csrf_token"]},
+                headers={"X-Lighthouse-CSRF-Token": csrf},
                 json={"token": "browser-cookie", "session": session},
             )
             assert claim.status_code == 200
+            used = secure_client.post(
+                "/api/v1/products/lighthouse/schedule/parse",
+                headers={"X-Lighthouse-CSRF-Token": csrf},
+                data={
+                    "token": "browser-cookie",
+                    "session": session,
+                    "sanitize": "false",
+                },
+                files={"file": ("resume.pdf", b"%PDF", "application/pdf")},
+            )
+            assert used.status_code == 409
+            assert used.json()["detail"] == "Resume upload is closed for this session."
             secure_client.cookies.clear()
-            denied = secure_client.post(
+            public = secure_client.post(
                 "/api/v1/products/lighthouse/schedule/seats",
                 json={"token": "browser-cookie-2", "session": session},
             )
+            assert public.status_code == 200
+            denied = secure_client.post(
+                "/api/v1/products/lighthouse/schedule/parse",
+                data={
+                    "token": "browser-cookie-2",
+                    "session": session,
+                    "sanitize": "false",
+                },
+                files={"file": ("resume.pdf", b"%PDF", "application/pdf")},
+            )
             assert denied.status_code == 403
+            assert denied.json()["detail"] == "A team security key is required for this user test."
             wake_up.assert_not_called()
     finally:
         secure_client.cookies.clear()

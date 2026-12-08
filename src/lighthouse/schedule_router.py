@@ -84,7 +84,7 @@ def require_scheduled_tester(
     x_experimental_api_key: str | None = Header(None),
     lighthouse_session: str | None = Cookie(None),
 ) -> None:
-    """A scheduled seat is the user test, so it needs the team key or that session."""
+    """Using a scheduled seat needs the team key or that session. Taking one does not."""
     if lighthouse_session:
         session_data = session_store.get_session(lighthouse_session)
         if session_data and session_data.get("is_lighthouse"):
@@ -390,7 +390,7 @@ async def configure_dev_schedule(body: DevCommand, request: Request):
 
 
 @router.post("/v1/products/lighthouse/schedule/seats")
-async def claim_schedule_seat(body: SeatClaim, _: None = Depends(require_scheduled_tester)):
+async def claim_schedule_seat(body: SeatClaim):
     _hide_practice_unless_enabled(body.practice)
     now = datetime.now(timezone.utc)
     payload = _schedule_payload(now, body.practice)
@@ -411,7 +411,7 @@ async def claim_schedule_seat(body: SeatClaim, _: None = Depends(require_schedul
 
 
 @router.post("/v1/products/lighthouse/schedule/seats/release")
-async def release_schedule_seat(body: SeatClaim, _: None = Depends(require_scheduled_tester)):
+async def release_schedule_seat(body: SeatClaim):
     _hide_practice_unless_enabled(body.practice)
     now = datetime.now(timezone.utc)
     if holds_seat(body.token, body.session):
