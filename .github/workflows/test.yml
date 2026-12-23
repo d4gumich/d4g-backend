@@ -32,3 +32,49 @@ jobs:
       - name: Run tests
         run: |
           ENABLE_EXPERIMENTAL=true uv run pytest
+
+  deploy:
+    # Ships main to PythonAnywhere once the tests pass. It skips until the
+    # PA_SSH_KEY and PA_API_TOKEN secrets and the PA_* variables are set.
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency: deploy-pythonanywhere
+    env:
+      PA_SSH_KEY: ${{ secrets.PA_SSH_KEY }}
+      PA_API_TOKEN: ${{ secrets.PA_API_TOKEN }}
+      PA_USERNAME: ${{ vars.PA_USERNAME }}
+      PA_DOMAIN: ${{ vars.PA_DOMAIN }}
+      PA_APP_DIR: ${{ vars.PA_APP_DIR }}
+      PA_INSTALL: ${{ vars.PA_INSTALL }}
+    steps:
+      - name: Check deploy settings
+        id: settings
+        run: |
+          for name in PA_SSH_KEY PA_API_TOKEN PA_USERNAME PA_DOMAIN PA_APP_DIR; do
+            if [ -z "${!name}" ]; then
+              echo "::notice::$name is not set, skipping the PythonAnywhere deploy"
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Update the code on PythonAnywhere
+        if: steps.settings.outputs.ready == 'true'
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$PA_SSH_KEY" > ~/.ssh/pa
+          chmod 600 ~/.ssh/pa
+          ssh-keyscan -H ssh.pythonanywhere.com >> ~/.ssh/known_hosts
+          # Fast-forwards to the tested commit only; it stops if someone edited
+          # files on the server. PA_APP_DIR is absolute or relative to home.
+          ssh -o BatchMode=yes -i ~/.ssh/pa "$PA_USERNAME@ssh.pythonanywhere.com" \
+            "set -e; cd $(printf %q "$PA_APP_DIR"); git fetch origin main; git merge --ff-only $GITHUB_SHA; ${PA_INSTALL:-true}"
+
+      - name: Reload the website
+        if: steps.settings.outputs.ready == 'true'
+        run: |
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Token $PA_API_TOKEN" \
+            "https://www.pythonanywhere.com/api/v1/user/$PA_USERNAME/websites/$PA_DOMAIN/reload/"
